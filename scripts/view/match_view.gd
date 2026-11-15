@@ -303,16 +303,21 @@ func _face_enemy() -> void:
 
 # ---------------------------------------------------------------- network events
 
-## Hit pause (ms) for a blow: the frame holds on my crits and crits on me, longer on a kill I made or took. Other
-## people's crits do not stop the screen: in a 3v3 pile that would stutter all the time.
-static func hit_pause_ms(kind: String, crit: bool, by: int, target: int, me: int) -> float:
+## Hit pause (ms) for a blow: every real blow I land holds the frame a beat, crits (mine or on me) longer, a kill
+## longest. Damage ticks (under MIN_PAUSE_HIT) and other people's blows do not stop the screen: in a 3v3 pile that
+## would stutter all the time.
+const MIN_PAUSE_HIT := 15.0
+
+static func hit_pause_ms(kind: String, crit: bool, by: int, target: int, me: int, amt := 0.0) -> float:
 	if me < 0 or (by != me and target != me):
 		return 0.0
 	if kind == "death":
-		return 110.0
+		return 150.0
 	if kind == "interrupt":
-		return 80.0 if by == me else 0.0  # your kick landed; being kicked yourself needs no extra sting
-	return 60.0 if crit else 0.0
+		return 120.0 if by == me else 0.0  # your kick landed; being kicked yourself needs no extra sting
+	if crit:
+		return 90.0
+	return 40.0 if by == me and amt >= MIN_PAUSE_HIT else 0.0
 
 
 ## How much a heal matters (0..1): a quarter of the target's health or more is the full weight.
@@ -531,9 +536,9 @@ func _one_fx(f: Dictionary) -> void:
 					fx.hit_impact(f.x, f.z, str(f.ability), f.crit)
 				if str(f.ability) == "soulrot" and f.amt >= 20:  # the opening hit, not the 8-point ticks
 					fx.soulrot_burst(f.x, f.z)
-			_hit_pause(hit_pause_ms("hit", f.crit, int(f.get("by", -1)), int(f.id) if f.has("id") else -1, my_id))
-			if int(f.get("by", -1)) == my_id and (f.crit or f.amt >= 40):
-				cam.add_shake(0.22 if f.crit else 0.12)  # only crits and big hits shake the camera
+			_hit_pause(hit_pause_ms("hit", f.crit, int(f.get("by", -1)), int(f.id) if f.has("id") else -1, my_id, float(f.amt)))
+			if int(f.get("by", -1)) == my_id and (f.crit or f.amt >= MIN_PAUSE_HIT):
+				cam.add_shake(0.3 if f.crit else (0.16 if f.amt >= 40 else 0.07))  # every real blow I land jolts the camera a little
 			var school := SpellSchools.school_of(str(f.get("ability", "")))
 			if is_me:
 				audio.play("hitBlade" if weapon else (shot if shot != "" else ("hitMe" if school == "physical" else AudioBank.spell_hit(school))))

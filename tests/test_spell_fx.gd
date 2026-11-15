@@ -171,11 +171,14 @@ func test_weapon_sparks_fly_out_the_far_side() -> void:
 
 
 func test_hit_pause_only_for_blows_that_involve_me() -> void:
-	eq(MatchView.hit_pause_ms("hit", true, 1, 2, 1), 60.0, "mi crítico frena la imagen")
-	eq(MatchView.hit_pause_ms("hit", true, 2, 1, 1), 60.0, "un crítico que recibo también")
-	eq(MatchView.hit_pause_ms("hit", false, 1, 2, 1), 0.0, "un golpe común no")
+	eq(MatchView.hit_pause_ms("hit", true, 1, 2, 1), 90.0, "mi crítico frena la imagen")
+	eq(MatchView.hit_pause_ms("hit", true, 2, 1, 1), 90.0, "un crítico que recibo también")
+	check(MatchView.hit_pause_ms("hit", false, 1, 2, 1, 30.0) > 0.0, "cada golpe de verdad que pego también, más corto")
+	check(MatchView.hit_pause_ms("hit", false, 1, 2, 1, 30.0) < MatchView.hit_pause_ms("hit", true, 1, 2, 1), "más corto que un crítico")
+	eq(MatchView.hit_pause_ms("hit", false, 2, 1, 1, 30.0), 0.0, "un golpe común que recibo no")
+	eq(MatchView.hit_pause_ms("hit", false, 1, 2, 1, 8.0), 0.0, "un tic de daño no")
 	eq(MatchView.hit_pause_ms("hit", true, 3, 4, 1), 0.0, "el crítico de otros no: en un 3v3 tartamudearía")
-	check(MatchView.hit_pause_ms("death", false, 1, 2, 1) > 60.0, "matar pesa más que un crítico")
+	check(MatchView.hit_pause_ms("death", false, 1, 2, 1) > 90.0, "matar pesa más que un crítico")
 	check(MatchView.hit_pause_ms("death", false, 2, 1, 1) > 0.0, "morir también")
 	eq(MatchView.hit_pause_ms("death", false, 3, 4, 1), 0.0, "las muertes ajenas no")
 	eq(MatchView.hit_pause_ms("hit", true, 1, 2, -1), 0.0, "espectando sin unidad propia, nunca")
@@ -223,7 +226,7 @@ func test_a_control_landing_on_others_is_heard() -> void:
 
 
 func test_an_interrupt_shatters_the_circle_and_pauses_only_for_the_kicker() -> void:
-	eq(MatchView.hit_pause_ms("interrupt", false, 1, 2, 1), 80.0, "mi interrupción frena la imagen")
+	eq(MatchView.hit_pause_ms("interrupt", false, 1, 2, 1), 120.0, "mi interrupción frena la imagen")
 	eq(MatchView.hit_pause_ms("interrupt", false, 2, 1, 1), 0.0, "que me interrumpan no")
 	eq(MatchView.hit_pause_ms("interrupt", false, -1, 2, 1), 0.0, "un aturdimiento sin dueño tampoco")
 	var dirs := FxManager.shard_dirs(6)

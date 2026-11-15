@@ -1060,9 +1060,9 @@ func weapon_hit(x: float, z: float, from: Vector2, school: String, heavy: bool, 
 	var pal := SpellSchools.palette(school)
 	var pos := Vector3(x, _y(x, z) + 1.2 * UnitView.VS, z)
 	var dir := spray_dir(from, Vector2(x, z))
-	sparks(pos, 16 if heavy else 9, 11.0 if heavy else 8.0, pal.mid.lerp(pal.core, 0.4), 0.32, 4.0, 0.0, dir)
-	burst(pos + dir * 0.3, 10 if heavy else 5, 3.5, pal.mid, 0.3, 0.22, 4.0)
-	_light_flash(pos, pal.mid, 2.2 if heavy else 1.2, 0.18)
+	sparks(pos, 30 if heavy else 18, 15.0 if heavy else 11.0, pal.mid.lerp(pal.core, 0.4), 0.42, 4.0, 0.0, dir)
+	burst(pos + dir * 0.3, 16 if heavy else 9, 4.5, pal.mid, 0.4, 0.28, 4.0)
+	_light_flash(pos, pal.mid, 4.0 if heavy else 2.4, 0.22)
 	if not cut:
 		smoke(pos - dir * 0.2, 2 if heavy else 1, 0.35, Color(0.32, 0.28, 0.24), 0.45, 0.8, 0.8)  # a puff where it went in
 		return
@@ -1070,7 +1070,7 @@ func weapon_hit(x: float, z: float, from: Vector2, school: String, heavy: bool, 
 		return
 	var m := MeshInstance3D.new()
 	var qm := QuadMesh.new()
-	qm.size = Vector2.ONE * (2.0 if heavy else 1.4)
+	qm.size = Vector2.ONE * (3.0 if heavy else 2.2)
 	m.mesh = qm
 	var mat := ShaderMaterial.new()
 	mat.shader = SLASH
@@ -1080,7 +1080,7 @@ func weapon_hit(x: float, z: float, from: Vector2, school: String, heavy: bool, 
 	m.position = pos
 	m.rotation = Vector3(0.0, atan2(dir.x, dir.z), randf_range(-1.1, 1.1))  # the cut crosses the body at a random angle
 	add_child(m)
-	_flashes.append({"mesh": m, "t": 0.0, "dur": 0.16, "grow": 0.0, "mat": mat, "kind": "slash"})
+	_flashes.append({"mesh": m, "t": 0.0, "dur": 0.2, "grow": 0.0, "mat": mat, "kind": "slash"})
 
 
 ## Shards of a broken casting circle: one direction per shard emitter, evenly round the ring, outward and up.

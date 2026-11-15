@@ -72,18 +72,18 @@ const LAYERS := {
 	"hitMe": [["punch", 1.2, -8.0, 0.0], ["cloth", 1.0, -9.0, 0.0]],            # melee / arrow hit on you: short organic thud
 	"hitMeSpell": [["punch", 1.45, -11.0, 0.0], ["arc_soft", 1.6, -16.0, 0.0]],  # spell hit on you: softer, with a faint magical tail
 	# spell impacts by school: a soft body thump under the school's own crack (fire bursts, ice cracks, shadow thuds...)
-	"hitFire": [["punch", 1.3, -10.0, 0.0], ["fire_hit", 1.1, -5.0, 0.0]],
-	"hitFrost": [["punch", 1.4, -11.0, 0.0], ["frost_crack", 1.25, -6.0, 0.0]],
-	"hitArcane": [["punch", 1.4, -10.0, 0.0], ["arc_bright", 1.4, -10.0, 0.0]],
-	"hitShadow": [["punch", 1.15, -9.0, 0.0], ["shadow_low", 1.3, -8.0, 0.0]],
-	"hitHoly": [["punch", 1.4, -11.0, 0.0], ["holy_chime", 1.5, -9.0, 0.0]],
+	"hitFire": [["punch", 1.3, -6.0, 0.0], ["fire_hit", 1.1, -1.0, 0.0]],
+	"hitFrost": [["punch", 1.4, -7.0, 0.0], ["frost_crack", 1.25, -2.0, 0.0]],
+	"hitArcane": [["punch", 1.4, -6.0, 0.0], ["arc_bright", 1.4, -6.0, 0.0]],
+	"hitShadow": [["punch", 1.15, -5.0, 0.0], ["shadow_low", 1.3, -4.0, 0.0]],
+	"hitHoly": [["punch", 1.4, -7.0, 0.0], ["holy_chime", 1.5, -5.0, 0.0]],
 	# weapon on a body: the thud plus the edge biting in (a crit already has its own blade layer)
 	# shots landing: an arrow thunks into wood and cloth, a bullet smacks with a metallic snap, a ball thuds
-	"hitArrow": [["punch", 1.3, -7.0, 0.0], ["wood", 1.5, -9.0, 0.0]],
-	"hitBullet": [["punch", 1.5, -6.0, 0.0], ["metal", 1.9, -12.0, 0.0]],
-	"hitBall": [["punch", 0.9, -5.0, 0.0], ["cloth", 0.8, -8.0, 0.0]],
-	"hitBlade": [["punch", 1.0, -4.0, 0.0], ["blade", 1.25, -8.0, 0.0], ["metal", 1.5, -16.0, 0.01]],
-	"hitNature": [["punch", 1.3, -10.0, 0.0], ["wood", 1.3, -8.0, 0.0]],
+	"hitArrow": [["punch", 1.3, -2.0, 0.0], ["wood", 1.5, -3.0, 0.0], ["swish", 1.6, -12.0, 0.0]],
+	"hitBullet": [["punch", 1.5, -1.0, 0.0], ["metal", 1.9, -4.0, 0.0]],
+	"hitBall": [["punch", 0.9, 0.0, 0.0], ["cloth", 0.8, -3.0, 0.0]],
+	"hitBlade": [["punch", 1.0, 0.0, 0.0], ["blade", 1.25, -1.0, 0.0], ["metal", 1.5, -7.0, 0.01]],
+	"hitNature": [["punch", 1.3, -6.0, 0.0], ["wood", 1.3, -4.0, 0.0]],
 	"death": [["death", 1.0, -3.0, 0.0]],
 	# movement: a footstep per stride, cloth on take-off, a heavier step and a thud on landing
 	"step": [["step", 1.0, -13.0, 0.0]], "jump": [["cloth", 1.15, -11.0, 0.0], ["swish", 0.7, -18.0, 0.0]],
@@ -92,8 +92,8 @@ const LAYERS := {
 	"fight": [["gong", 1.0, -3.0, 0.0], ["earth_big", 0.8, -11.0, 0.0]],
 	"win": [["win_jingle", 1.0, -2.0, 0.0]], "lose": [["gong", 0.6, -4.0, 0.0], ["shadow_low", 0.7, -6.0, 0.12]],
 	"heal": [["heal", 1.0, -8.0, 0.0]], "healspell": [["holy_chime", 1.2, -6.0, 0.0], ["heal", 1.0, -7.0, 0.05]], "power": [["arc_bright", 1.0, -8.0, 0.0]], "absorb": [["holy_chime", 1.1, -9.0, 0.0]],
-	"interrupt": [["metal", 1.3, -7.0, 0.0]], "ccMe": [["shadow_low", 1.1, -8.0, 0.0]],
-	"ccLand": [["chain", 1.25, -11.0, 0.0], ["arc_seal", 1.4, -15.0, 0.0]],  # a control landing on someone else: a short clink
+	"interrupt": [["metal", 1.3, -1.0, 0.0], ["frost_crack", 1.1, -4.0, 0.0], ["punch", 0.8, -4.0, 0.0]], "ccMe": [["shadow_low", 1.1, -8.0, 0.0]],
+	"ccLand": [["chain", 1.25, -4.0, 0.0], ["arc_seal", 1.4, -7.0, 0.0]],  # a control landing on someone else: a short clink
 	# fire
 	"fireball": [["fire_cast", 1.0, -3.0, 0.0], ["fire_whoosh", 0.9, -8.0, 0.05]],
 	"pyro": [["fire_big", 1.0, -3.0, 0.0], ["fire_whoosh", 0.7, -6.0, 0.1]],
