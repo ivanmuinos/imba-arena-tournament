@@ -109,6 +109,10 @@ func setup(p_world: ArenaWorld) -> void:
 	var spark_mat := mat.duplicate() as StandardMaterial3D
 	spark_mat.albedo_texture = Textures.spark()
 	spark_mat.albedo_color = Color(1.6, 1.6, 1.6, 1.0)
+	# Not billboarded: the particle's Y follows its velocity, so each streak lies along its flight. A billboarded spark
+	# (particles or fixed-Y) stands upright on screen whatever its direction, and a burst reads as falling rain.
+	spark_mat.billboard_mode = BaseMaterial3D.BILLBOARD_DISABLED
+	spark_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
 	spark_mesh.material = spark_mat
 	for i in SPARK_POOL:
 		var sp := _make_particles()
@@ -278,15 +282,15 @@ func burst(pos: Vector3, n: int, speed: float, color: Color, life: float, size: 
 
 
 ## Sparks: thin bright streaks thrown out fast that stretch along their flight and die quickly.
-func sparks(pos: Vector3, n: int, speed: float, color: Color, life: float, gravity := 9.0, up := 0.0) -> void:
+func sparks(pos: Vector3, n: int, speed: float, color: Color, life: float, gravity := 9.0, up := 0.0, dir := Vector3.ZERO) -> void:
 	var p: CPUParticles3D = _spark_pool[_spark_idx].node
 	_spark_idx = (_spark_idx + 1) % SPARK_POOL
 	p.emitting = false
 	p.position = pos
 	p.amount = maxi(1, int(round(n * q.particles)))
 	p.lifetime = life
-	p.direction = Vector3.UP
-	p.spread = 180.0 if up <= 0.0 else 55.0
+	p.direction = Vector3.UP if dir == Vector3.ZERO else dir.normalized()
+	p.spread = 30.0 if dir != Vector3.ZERO else (180.0 if up <= 0.0 else 55.0)
 	p.initial_velocity_min = speed * 0.45
 	p.initial_velocity_max = speed
 	p.gravity = Vector3(0, -gravity, 0)
@@ -1040,6 +1044,67 @@ func slash(x: float, z: float, rot: float, heavy: bool, side := 1.0) -> void:
 	_flashes.append({"mesh": m, "t": 0.0, "dur": 0.2 if not heavy else 0.26, "grow": 0.0, "mat": mat, "kind": "slash"})
 
 
+## Direction a weapon hit throws its sparks: through the target, away from the attacker, slightly upward.
+static func spray_dir(from: Vector2, to: Vector2) -> Vector3:
+	var d := to - from
+	if d.length_squared() < 0.0001:
+		return Vector3.UP
+	d = d.normalized()
+	return Vector3(d.x, 0.35, d.y).normalized()
+
+
+## A weapon landing on a body: sparks sprayed out the far side, a short cut across the chest and a dull flash. Heavy
+## blows (crits, finishers) spray more and leave a bigger cut. `school` tints it (a Paladin's hammer hits gold).
+## `cut` false is a shot (arrow, bullet, ball): the same spray out the far side, without the slash.
+func weapon_hit(x: float, z: float, from: Vector2, school: String, heavy: bool, cut := true) -> void:
+	var pal := SpellSchools.palette(school)
+	var pos := Vector3(x, _y(x, z) + 1.2 * UnitView.VS, z)
+	var dir := spray_dir(from, Vector2(x, z))
+	sparks(pos, 30 if heavy else 18, 15.0 if heavy else 11.0, pal.mid.lerp(pal.core, 0.4), 0.42, 4.0, 0.0, dir)
+	burst(pos + dir * 0.3, 16 if heavy else 9, 4.5, pal.mid, 0.4, 0.28, 4.0)
+	_light_flash(pos, pal.mid, 4.0 if heavy else 2.4, 0.22)
+	if not cut:
+		smoke(pos - dir * 0.2, 2 if heavy else 1, 0.35, Color(0.32, 0.28, 0.24), 0.45, 0.8, 0.8)  # a puff where it went in
+		return
+	if not _fancy:
+		return
+	var m := MeshInstance3D.new()
+	var qm := QuadMesh.new()
+	qm.size = Vector2.ONE * (3.0 if heavy else 2.2)
+	m.mesh = qm
+	var mat := ShaderMaterial.new()
+	mat.shader = SLASH
+	mat.set_shader_parameter("color", pal.mid.lerp(pal.core, 0.5))
+	m.material_override = mat
+	m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	m.position = pos
+	m.rotation = Vector3(0.0, atan2(dir.x, dir.z), randf_range(-1.1, 1.1))  # the cut crosses the body at a random angle
+	add_child(m)
+	_flashes.append({"mesh": m, "t": 0.0, "dur": 0.2, "grow": 0.0, "mat": mat, "kind": "slash"})
+
+
+## Shards of a broken casting circle: one direction per shard emitter, evenly round the ring, outward and up.
+static func shard_dirs(n: int) -> Array:
+	var out: Array = []
+	for i in n:
+		var a := TAU * i / float(n)
+		out.append(Vector3(cos(a), 0.6, sin(a)).normalized())
+	return out
+
+
+## A cast cut short: the casting circle shatters outward in the spell's colours, the gathered power at the hand
+## bursts, and a dull ring snaps out along the ground.
+func shatter_cast(x: float, z: float, school: String) -> void:
+	var pal := SpellSchools.palette(school)
+	var y := _y(x, z)
+	for d in shard_dirs(6):
+		var dir: Vector3 = d
+		sparks(Vector3(x + dir.x * 0.9, y + 0.25, z + dir.z * 0.9), 4, 7.0, pal.mid.lerp(pal.core, 0.3), 0.4, 9.0, 0.0, dir)
+	burst(Vector3(x, y + 1.3 * UnitView.VS, z), 14, 4.0, pal.mid, 0.35, 0.22, 6.0)
+	_shock(Vector3(x, y + 0.1, z), pal.mid, 1.8, 0.3)
+	_light_flash(Vector3(x, y + 1.0, z), pal.mid, 2.5, 0.2)
+
+
 ## Dust kicked up at the feet (landing from a jump, a dash).
 func dash(x: float, z: float) -> void:
 	smoke(Vector3(x, _y(x, z) + 0.25, z), 3, 0.6, Color(0.3, 0.26, 0.22), 0.7, 0.4, 1.4)
@@ -1143,6 +1208,13 @@ func _flash_column(pos: Vector3, school: String, dur: float, scale: float, tint 
 
 
 # ---------------------------------------------------------------- per frame
+
+## Hit pause: every burst, spark and smoke puff in flight stops where it is.
+func freeze(on: bool) -> void:
+	for c in get_children():
+		if c is CPUParticles3D:
+			(c as CPUParticles3D).speed_scale = 0.0 if on else 1.0
+
 
 func update(dt: float, now_s: float) -> void:
 	for v in _projs.values():

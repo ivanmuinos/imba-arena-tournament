@@ -150,3 +150,121 @@ func test_every_magic_school_has_its_own_impact_sound() -> void:
 		for layer in AudioBank.LAYERS[ev]:
 			check(AudioBank.SAMPLE_GROUPS.has(layer[0]), "%s usa grabaciones que existen" % ev)
 	eq(AudioBank.spell_hit("physical"), "hitSpell", "una escuela sin sonido propio usa el genérico")
+
+
+func test_weapon_blows_are_told_apart_from_shots_and_spells() -> void:
+	check(AudioBank.is_weapon("warrior", "strike"), "el Golpe del Guerrero es un arma")
+	check(AudioBank.is_weapon("paladin", "crusader"), "el Cruzado del Paladín también, aunque sea sagrado")
+	check(not AudioBank.is_weapon("hunter", "shot"), "un disparo no")
+	check(not AudioBank.is_weapon("mage", "fireball"), "un hechizo no")
+	check(not AudioBank.is_weapon("warrior", "nada"), "lo desconocido no")
+	for layer in AudioBank.LAYERS["hitBlade"]:
+		check(AudioBank.SAMPLE_GROUPS.has(layer[0]), "el golpe de filo usa grabaciones que existen")
+
+
+func test_weapon_sparks_fly_out_the_far_side() -> void:
+	var d := FxManager.spray_dir(Vector2(0, 0), Vector2(0, 2))
+	check(d.z > 0.8 and d.y > 0.0, "salen para el lado opuesto al atacante y un poco hacia arriba")
+	d = FxManager.spray_dir(Vector2(5, 0), Vector2(2, 0))
+	check(d.x < -0.8, "desde cualquier lado")
+	eq(FxManager.spray_dir(Vector2.ONE, Vector2.ONE), Vector3.UP, "encima del objetivo, hacia arriba")
+
+
+func test_shake_grows_with_the_square_is_smooth_and_can_be_off() -> void:
+	var big := 0.0
+	var small := 0.0
+	var step := 0.0
+	var prev := CameraRig.shake_offset(1.0, 0.0)
+	for i in 600:
+		var t := i / 240.0
+		var o := CameraRig.shake_offset(1.0, t)
+		big = maxf(big, o.length())
+		small = maxf(small, CameraRig.shake_offset(0.5, t).length())
+		step = maxf(step, (o - prev).length())
+		prev = o
+	check(big > 0.1 and big <= CameraRig.SHAKE_MAX * 1.5, "un golpe enorme se nota (%.3f m)" % big)
+	near(small, big / 4.0, 1e-4, "la mitad de fuerza sacude la cuarta parte")
+	check(step < big * 0.5, "sin saltos de un cuadro a otro")
+	eq(CameraRig.shake_offset(1.0, 0.3, 0.0), Vector2.ZERO, "apagada en Configuración no mueve nada")
+
+
+func test_hit_pause_setting_scales_it() -> void:
+	var st := SettingsStore.shared()
+	var before = st.get_value("hit_pause")
+	var mv := MatchView.new()
+	st.set_value("hit_pause", 0.0)
+	mv._hit_pause(150.0)
+	eq(mv._pause_until, 0.0, "apagada no frena la imagen")
+	st.set_value("hit_pause", 1.0)
+	mv._hit_pause(150.0)
+	check(mv._pause_until > 0.0, "prendida sí")
+	st.set_value("hit_pause", before)
+	mv.free()
+
+
+func test_hit_pause_only_for_blows_that_involve_me() -> void:
+	eq(MatchView.hit_pause_ms("hit", true, 1, 2, 1), 90.0, "mi crítico frena la imagen")
+	eq(MatchView.hit_pause_ms("hit", true, 2, 1, 1), 90.0, "un crítico que recibo también")
+	check(MatchView.hit_pause_ms("hit", false, 1, 2, 1, 30.0) > 0.0, "cada golpe de verdad que pego también, más corto")
+	check(MatchView.hit_pause_ms("hit", false, 1, 2, 1, 30.0) < MatchView.hit_pause_ms("hit", true, 1, 2, 1), "más corto que un crítico")
+	eq(MatchView.hit_pause_ms("hit", false, 2, 1, 1, 30.0), 0.0, "un golpe común que recibo no")
+	eq(MatchView.hit_pause_ms("hit", false, 1, 2, 1, 8.0), 0.0, "un tic de daño no")
+	eq(MatchView.hit_pause_ms("hit", true, 3, 4, 1), 0.0, "el crítico de otros no: en un 3v3 tartamudearía")
+	check(MatchView.hit_pause_ms("death", false, 1, 2, 1) > 90.0, "matar pesa más que un crítico")
+	check(MatchView.hit_pause_ms("death", false, 2, 1, 1) > 0.0, "morir también")
+	eq(MatchView.hit_pause_ms("death", false, 3, 4, 1), 0.0, "las muertes ajenas no")
+	eq(MatchView.hit_pause_ms("hit", true, 1, 2, -1), 0.0, "espectando sin unidad propia, nunca")
+
+
+func test_freezing_holds_particles_and_lets_them_go() -> void:
+	var v := UnitView.new()
+	v.entry = {"cls": "mage"}
+	tree.root.add_child(v)
+	v._dots.sync({"burn": 3000}, true)
+	check(not v._dots.get_children().is_empty(), "tiene partículas para congelar")
+	v.freeze(true)
+	for c in v._dots.get_children():
+		eq((c as CPUParticles3D).speed_scale, 0.0, "las partículas quedan quietas")
+	v.freeze(false)
+	for c in v._dots.get_children():
+		eq((c as CPUParticles3D).speed_scale, 1.0, "y siguen")
+	v.free()
+
+
+func test_shots_land_with_their_own_sound() -> void:
+	eq(AudioBank.shot_hit("shot"), "hitArrow", "la flecha del Cazador")
+	eq(AudioBank.shot_hit("awp"), "hitBullet", "la bala del CT")
+	eq(AudioBank.shot_hit("golazo"), "hitBall", "el pelotazo del Crack")
+	eq(AudioBank.shot_hit("fireball"), "", "un hechizo no es un disparo")
+	eq(AudioBank.shot_hit("strike"), "", "un golpe de arma tampoco")
+	for ab in AudioBank.SHOT_HIT:
+		var ev: String = AudioBank.SHOT_HIT[ab]
+		check(SpellSchools.school_of(ab) == "physical", "%s es físico: pega con chispas, no con magia" % ab)
+		for layer in AudioBank.LAYERS[ev]:
+			check(AudioBank.SAMPLE_GROUPS.has(layer[0]), "%s usa grabaciones que existen" % ev)
+
+
+func test_big_heals_weigh_more_than_ticks() -> void:
+	eq(MatchView.heal_weight(150.0, 600.0), 1.0, "un cuarto de la vida es una cura grande")
+	check(MatchView.heal_weight(20.0, 600.0) < 0.15, "un tic de renovar es chico")
+	eq(MatchView.heal_weight(900.0, 600.0), 1.0, "con tope")
+	eq(MatchView.heal_weight(10.0, 0.0), 1.0, "sin vida máxima no se rompe")
+
+
+func test_a_control_landing_on_others_is_heard() -> void:
+	check(AudioBank.LAYERS.has("ccLand"), "suena cuando el control le cae a otro")
+	for layer in AudioBank.LAYERS["ccLand"]:
+		check(AudioBank.SAMPLE_GROUPS.has(layer[0]), "con grabaciones que existen")
+
+
+func test_an_interrupt_shatters_the_circle_and_pauses_only_for_the_kicker() -> void:
+	eq(MatchView.hit_pause_ms("interrupt", false, 1, 2, 1), 120.0, "mi interrupción frena la imagen")
+	eq(MatchView.hit_pause_ms("interrupt", false, 2, 1, 1), 0.0, "que me interrumpan no")
+	eq(MatchView.hit_pause_ms("interrupt", false, -1, 2, 1), 0.0, "un aturdimiento sin dueño tampoco")
+	var dirs := FxManager.shard_dirs(6)
+	eq(dirs.size(), 6, "seis tiras de esquirlas")
+	var sum := Vector3.ZERO
+	for d in dirs:
+		check(d.y > 0.0, "salen hacia arriba")
+		sum += d
+	check(absf(sum.x) < 0.01 and absf(sum.z) < 0.01, "repartidas alrededor del círculo")

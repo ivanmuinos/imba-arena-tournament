@@ -82,6 +82,9 @@ var _active := false
 var _last_prep_tick := -1
 var _auto := AutoQuality.new()
 var _fps_t := 0.0
+var _my_kick := -1  # unit I just interrupted: its "INTERRUMPIDO" label follows and sounds as mine
+var _pause_until := 0.0  # ms: the view holds still until then (hit pause)
+var _paused := false
 var _fps_n := 0
 var _drive_cast_at := 0.0
 var _drive_tab_at := 0.0
@@ -219,8 +222,8 @@ func _on_menu_setting(key: String) -> void:
 			UiSound.apply_volumes()
 		"sfx":
 			audio.gain_db = linear_to_db(maxf(0.001, SettingsStore.shared().get_value("sfx")))
-		"sens":
-			pass  # the camera reads it on every mouse move
+		"sens", "shake", "hit_pause":
+			pass  # read every time they are used
 		_:
 			hud.apply_scales()
 
@@ -300,6 +303,34 @@ func _face_enemy() -> void:
 
 
 # ---------------------------------------------------------------- network events
+
+## Hit pause (ms) for a blow: every real blow I land holds the frame a beat, crits (mine or on me) longer, a kill
+## longest. Damage ticks (under MIN_PAUSE_HIT) and other people's blows do not stop the screen: in a 3v3 pile that
+## would stutter all the time.
+const MIN_PAUSE_HIT := 15.0
+
+static func hit_pause_ms(kind: String, crit: bool, by: int, target: int, me: int, amt := 0.0) -> float:
+	if me < 0 or (by != me and target != me):
+		return 0.0
+	if kind == "death":
+		return 150.0
+	if kind == "interrupt":
+		return 120.0 if by == me else 0.0  # your kick landed; being kicked yourself needs no extra sting
+	if crit:
+		return 90.0
+	return 40.0 if by == me and amt >= MIN_PAUSE_HIT else 0.0
+
+
+## How much a heal matters (0..1): a quarter of the target's health or more is the full weight.
+static func heal_weight(amt: float, max_hp: float) -> float:
+	return clampf(amt / maxf(max_hp, 1.0) / 0.25, 0.0, 1.0)
+
+
+func _hit_pause(ms: float) -> void:
+	ms *= float(SettingsStore.shared().get_value("hit_pause"))
+	if ms > 0.0:
+		_pause_until = maxf(_pause_until, _now_ms() + ms)
+
 
 func _now_ms() -> float:
 	return float(Time.get_ticks_msec())
@@ -487,9 +518,12 @@ func _one_fx(f: Dictionary) -> void:
 					var pal := SpellSchools.palette(SpellSchools.school_of(str(f.get("ability", ""))))
 					fx.burst(Vector3(f.x, world.h(f.x, f.z) + 1.0 * UnitView.VS, f.z), 7, 2.2, pal.mid, 0.4, 0.38, -1.5)
 				return
+			var by: UnitView = views.get(int(f.get("by", -1)))
+			var from := Vector2(by.position.x, by.position.z) if by != null else Vector2.INF
+			var weapon := by != null and f.has("ability") and AudioBank.is_weapon(str(by.entry.cls), str(f.ability), str(by.entry.get("spec", "")))
+			var shot := AudioBank.shot_hit(str(f.get("ability", ""))) if by != null else ""
 			if v != null:
-				var by: UnitView = views.get(int(f.get("by", -1)))
-				v.flash(f.crit, Vector2(by.position.x, by.position.z) if by != null else Vector2.INF)
+				v.flash(f.crit, from)
 			var ally: bool = v != null and v.entry.team == my_team
 			var color := Color("#ff6b6b") if ally else Color("#ffd27a")
 			var wp := Vector3(f.x, world.h(f.x, f.z) + 2.3 * UnitView.VS, f.z)
@@ -498,18 +532,22 @@ func _one_fx(f: Dictionary) -> void:
 			else:
 				hud.float_text(wp, "-%d" % f.amt, color)
 			if f.has("ability") and (v == null or v.shown):
-				fx.hit_impact(f.x, f.z, str(f.ability), f.crit)
+				if weapon or shot != "":
+					fx.weapon_hit(f.x, f.z, from, SpellSchools.school_of(str(f.ability)), f.crit or f.amt >= 40, shot == "")
+				else:
+					fx.hit_impact(f.x, f.z, str(f.ability), f.crit)
 				if str(f.ability) == "soulrot" and f.amt >= 20:  # the opening hit, not the 8-point ticks
 					fx.soulrot_burst(f.x, f.z)
-			if int(f.get("by", -1)) == my_id and (f.crit or f.amt >= 40):
-				cam.add_shake(0.22 if f.crit else 0.12)  # only crits and big hits shake the camera
+			_hit_pause(hit_pause_ms("hit", f.crit, int(f.get("by", -1)), int(f.id) if f.has("id") else -1, my_id, float(f.amt)))
+			if int(f.get("by", -1)) == my_id and (f.crit or f.amt >= MIN_PAUSE_HIT):
+				cam.add_shake(0.3 if f.crit else (0.16 if f.amt >= 40 else 0.07))  # every real blow I land jolts the camera a little
 			var school := SpellSchools.school_of(str(f.get("ability", "")))
 			if is_me:
-				audio.play("hitMe" if school == "physical" else AudioBank.spell_hit(school))
+				audio.play("hitBlade" if weapon else (shot if shot != "" else ("hitMe" if school == "physical" else AudioBank.spell_hit(school))))
 				cam.add_shake(0.6 if f.crit else 0.3)
 				cam.kick(0.35 if f.crit else 0.12)
 			else:
-				audio.play("crit" if f.crit else ("hit" if school == "physical" else AudioBank.spell_hit(school)), Vector2(f.x, f.z))
+				audio.play("crit" if f.crit else ("hitBlade" if weapon else (shot if shot != "" else ("hit" if school == "physical" else AudioBank.spell_hit(school)))), Vector2(f.x, f.z), 70.0, int(f.get("by", -1)) == my_id)
 		"healspell":
 			if v != null and v.shown:
 				fx.heal_spell(pos.x, pos.z, SpellSchools.school_of(str(f.get("ability", ""))))
@@ -518,7 +556,11 @@ func _one_fx(f: Dictionary) -> void:
 			if v != null and v.shown:
 				fx.heal(pos.x, pos.z)
 				v.companion_react("heal")
-				hud.float_text(pos + Vector3(0, 2.4 * UnitView.VS, 0), "+%d" % f.amt, Color("#5cff8a"), false, "heal")
+				var w := heal_weight(float(f.amt), GameData.entry_max_hp(v.entry))
+				# ticks of a heal over time stay small; a big heal pops like a crit
+				hud.float_text(pos + Vector3(0, 2.4 * UnitView.VS, 0), "+%d" % f.amt, Color("#5cff8a"), w < 0.15, "bigheal" if w >= 0.5 else "heal")
+				if is_me:
+					hud.heal_glow(w)
 				audio.play("heal", p2)
 		"power":
 			if v != null:
@@ -557,15 +599,24 @@ func _one_fx(f: Dictionary) -> void:
 		"trap":
 			fx.trap(f.x, f.z)
 			audio.play("trapHit", Vector2(f.x, f.z))
+		"interrupt":
+			if v != null and v.shown:
+				fx.shatter_cast(pos.x, pos.z, SpellSchools.school_of(str(f.get("ability", ""))))
+			_my_kick = int(f.id) if int(f.get("by", -1)) == my_id else -1
+			_hit_pause(hit_pause_ms("interrupt", false, int(f.get("by", -1)), int(f.id), my_id))
 		"label":
 			if v != null and v.shown:
 				hud.float_text(pos + Vector3(0, 3.1 * UnitView.VS, 0), f.text, Color(str(f.color)), true)
 			if f.text == "INTERRUMPIDO":
-				audio.play("interrupt", p2)
+				audio.play("interrupt", p2, 70.0, _my_kick == int(f.id))
+				_my_kick = -1
 				if v != null and str(v.entry.get("dummy", "")) == "caster":
 					gameplay_event.emit("interrupt")
-			elif is_me and CC_WORDS.any(func(w): return f.text.contains(w)):
-				audio.play("ccMe")
+			elif CC_WORDS.any(func(w): return f.text.contains(w)):
+				if is_me:
+					audio.play("ccMe")
+				elif v != null and v.shown:
+					audio.play("ccLand", p2)  # you hear your stun, sheep or root land, not only the ones on you
 		"cast":
 			if is_me:
 				gameplay_event.emit("cast:%s" % str(f.ability))
@@ -584,7 +635,7 @@ func _one_fx(f: Dictionary) -> void:
 			if f.ability == "darkpact" and v != null and v.shown:
 				fx.pact(pos.x, pos.z)
 			if CAST_SOUND.has(f.ability) and (is_me or (v != null and v.shown)):
-				audio.play(CAST_SOUND[f.ability], p2)
+				audio.play(CAST_SOUND[f.ability], p2, 70.0, is_me)
 		"trinket":
 			if v != null and v.shown:
 				fx.pickup(pos.x, pos.z, "crit")  # a golden flash where the controlled player broke free
@@ -614,13 +665,15 @@ func _one_fx(f: Dictionary) -> void:
 			audio.play("death", Vector2(f.x, f.z))
 		"death":
 			hud.mark_dead(int(f.id))
+			_hit_pause(hit_pause_ms("death", false, int(f.get("by", -1)), int(f.id), my_id))
 			if v != null:
 				var school := SpellSchools.school_of(str(f.get("ability", "")))
 				fx.death(pos.x, pos.z, school)
 				v.die_by(school)
-				audio.play("death", p2)
+				var mine := is_me or int(f.get("by", -1)) == my_id
+				audio.play("death", p2, 70.0, mine)
 				if school != "physical":
-					audio.play(AudioBank.spell_hit(school), p2)
+					audio.play(AudioBank.spell_hit(school), p2, 70.0, mine)
 
 
 # ---------------------------------------------------------------- input (WoW style)
@@ -1282,13 +1335,21 @@ func _process(delta: float) -> void:
 		if not typing:
 			_macro_chain_poll(now)
 		_hud_frame(focus, now, dt)
+	# Hit pause: bodies, animations and effects hold for a few frames; the camera, HUD and positions keep going.
+	var paused := now < _pause_until
+	if paused != _paused:
+		_paused = paused
+		fx.freeze(paused)
+		for id in views:
+			views[id].freeze(paused)
+	var vdt := 0.0 if paused else dt
 	for id in views:
 		var v: UnitView = views[id]
 		v.near_camera = v.shown and (v.position + Vector3(0, 1.4, 0)).distance_to(cam.global_position) < 2.6  # measured from the head/hat, which is what fills the screen
-		v.update(dt, t)
+		v.update(vdt, t)
 		hud.update_plate(id, v, cam, id == controller.target, id == _hover)
-	_warlock_fx(dt, t)
-	fx.update(dt, t)
+	_warlock_fx(vdt, t)
+	fx.update(vdt, t)
 	world.update(dt, t)
 	hud.tick(now, AutoQuality.real_delta(delta, Engine.time_scale), cam)
 

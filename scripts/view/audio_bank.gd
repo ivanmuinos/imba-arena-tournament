@@ -7,6 +7,8 @@ extends Node
 ## pitch and volume per play, a small room reverb send and a distance low-pass (three buses: near / mid / far).
 ## A sound with a position plays from that point of the world, so the camera hears it to the left or right; the volume
 ## by distance is still decided here. The arena has a quiet looping ambience bed.
+## Mixing: what the player does or suffers goes through its own bus, which ducks everyone else's sounds while it plays
+## and whose voices are never cut short by them; a limiter on Master keeps a 3v3 pile from clipping.
 ## Periodic damage (DoT ticks) never plays a sound.
 
 const RATE := 22050
@@ -28,6 +30,15 @@ var _next_spatial := 0
 var _ambience: AudioStreamPlayer
 const AMBIENCE_DB := -20.0
 var _buses_ready := false
+const MINE_BUS := "SFX_mine"
+const MASTER_CEILING_DB := -1.0
+## Share of the ducked signal: half of it stays untouched, so other people's sounds never drop more than 6 dB (enemy casts must still be heard).
+const DUCK_MIX := 0.5
+## Copies of one event from other people that may start within ECHO_MS: more of the same adds noise, not information.
+const ECHO_MAX := 3
+const ECHO_MS := 70
+var _echo := {}     # event -> start times (ms) of other people's recent copies
+var _mine_voice := {}  # player node -> whether its current sound is the player's own
 
 ## Files that must never appear in a combat group: household/mechanical noises that read as a door lock or a page turn.
 const BANNED_IN_COMBAT := ["metalLatch", "creak1", "bookFlip1", "bookOpen", "drawKnife1", "impactBell_heavy_000", "impactBell_heavy_001",
@@ -72,12 +83,18 @@ const LAYERS := {
 	"hitMe": [["punch", 1.2, -8.0, 0.0], ["cloth", 1.0, -9.0, 0.0]],            # melee / arrow hit on you: short organic thud
 	"hitMeSpell": [["punch", 1.45, -11.0, 0.0], ["arc_soft", 1.6, -16.0, 0.0]],  # spell hit on you: softer, with a faint magical tail
 	# spell impacts by school: a soft body thump under the school's own crack (fire bursts, ice cracks, shadow thuds...)
-	"hitFire": [["punch", 1.3, -10.0, 0.0], ["fire_hit", 1.1, -5.0, 0.0]],
-	"hitFrost": [["punch", 1.4, -11.0, 0.0], ["frost_crack", 1.25, -6.0, 0.0]],
-	"hitArcane": [["punch", 1.4, -10.0, 0.0], ["arc_bright", 1.4, -10.0, 0.0]],
-	"hitShadow": [["punch", 1.15, -9.0, 0.0], ["shadow_low", 1.3, -8.0, 0.0]],
-	"hitHoly": [["punch", 1.4, -11.0, 0.0], ["holy_chime", 1.5, -9.0, 0.0]],
-	"hitNature": [["punch", 1.3, -10.0, 0.0], ["wood", 1.3, -8.0, 0.0]],
+	"hitFire": [["punch", 1.3, -6.0, 0.0], ["fire_hit", 1.1, -1.0, 0.0]],
+	"hitFrost": [["punch", 1.4, -7.0, 0.0], ["frost_crack", 1.25, -2.0, 0.0]],
+	"hitArcane": [["punch", 1.4, -6.0, 0.0], ["arc_bright", 1.4, -6.0, 0.0]],
+	"hitShadow": [["punch", 1.15, -5.0, 0.0], ["shadow_low", 1.3, -4.0, 0.0]],
+	"hitHoly": [["punch", 1.4, -7.0, 0.0], ["holy_chime", 1.5, -5.0, 0.0]],
+	# weapon on a body: the thud plus the edge biting in (a crit already has its own blade layer)
+	# shots landing: an arrow thunks into wood and cloth, a bullet smacks with a metallic snap, a ball thuds
+	"hitArrow": [["punch", 1.3, -2.0, 0.0], ["wood", 1.5, -3.0, 0.0], ["swish", 1.6, -12.0, 0.0]],
+	"hitBullet": [["punch", 1.5, -1.0, 0.0], ["metal", 1.9, -4.0, 0.0]],
+	"hitBall": [["punch", 0.9, 0.0, 0.0], ["cloth", 0.8, -3.0, 0.0]],
+	"hitBlade": [["punch", 1.0, 0.0, 0.0], ["blade", 1.25, -1.0, 0.0], ["metal", 1.5, -7.0, 0.01]],
+	"hitNature": [["punch", 1.3, -6.0, 0.0], ["wood", 1.3, -4.0, 0.0]],
 	"death": [["death", 1.0, -3.0, 0.0]],
 	# movement: a footstep per stride, cloth on take-off, a heavier step and a thud on landing
 	"step": [["step", 1.0, -13.0, 0.0]], "jump": [["cloth", 1.15, -11.0, 0.0], ["swish", 0.7, -18.0, 0.0]],
@@ -86,7 +103,8 @@ const LAYERS := {
 	"fight": [["gong", 1.0, -3.0, 0.0], ["earth_big", 0.8, -11.0, 0.0]],
 	"win": [["win_jingle", 1.0, -2.0, 0.0]], "lose": [["gong", 0.6, -4.0, 0.0], ["shadow_low", 0.7, -6.0, 0.12]],
 	"heal": [["heal", 1.0, -8.0, 0.0]], "healspell": [["holy_chime", 1.2, -6.0, 0.0], ["heal", 1.0, -7.0, 0.05]], "power": [["arc_bright", 1.0, -8.0, 0.0]], "absorb": [["holy_chime", 1.1, -9.0, 0.0]],
-	"interrupt": [["metal", 1.3, -7.0, 0.0]], "ccMe": [["shadow_low", 1.1, -8.0, 0.0]],
+	"interrupt": [["metal", 1.3, -1.0, 0.0], ["frost_crack", 1.1, -4.0, 0.0], ["punch", 0.8, -4.0, 0.0]], "ccMe": [["shadow_low", 1.1, -8.0, 0.0]],
+	"ccLand": [["chain", 1.25, -4.0, 0.0], ["arc_seal", 1.4, -7.0, 0.0]],  # a control landing on someone else: a short clink
 	# fire
 	"fireball": [["fire_cast", 1.0, -3.0, 0.0], ["fire_whoosh", 0.9, -8.0, 0.05]],
 	"pyro": [["fire_big", 1.0, -3.0, 0.0], ["fire_whoosh", 0.7, -6.0, 0.1]],
@@ -189,11 +207,34 @@ func stop_ambience() -> void:
 	_ambience.stop()
 
 
-## Three SFX buses with a shared-style room reverb send; the far ones also low-pass (distant sounds lose their highs).
+## Voice to use next, starting at `from`: a free one, else the oldest that is not the player's own. Other people's
+## sounds get -1 (dropped) when every voice is busy with the player's; the player's then take the oldest.
+static func pick_voice(busy: Array, mine: Array, from: int, is_mine: bool) -> int:
+	var steal := -1
+	for k in busy.size():
+		var i := (from + k) % busy.size()
+		if not busy[i]:
+			return i
+		if steal < 0 and not mine[i]:
+			steal = i
+	return from if steal < 0 and is_mine else steal
+
+
+## Whether another copy of `sound` by someone else may start now.
+func _echo_ok(sound: String, now: int) -> bool:
+	var recent: Array = _echo.get(sound, []).filter(func(t): return now - t < ECHO_MS)
+	var ok := recent.size() < ECHO_MAX
+	if ok:
+		recent.append(now)
+	_echo[sound] = recent
+	return ok
+
+
+## The SFX buses with a shared-style room reverb send; the far ones also low-pass (distant sounds lose their highs).
 func _make_buses() -> void:
 	if _buses_ready:
 		return
-	for spec in [["SFX_near", 20500.0], ["SFX_mid", 5500.0], ["SFX_far", 2200.0]]:
+	for spec in [["SFX_near", 20500.0], ["SFX_mid", 5500.0], ["SFX_far", 2200.0], [MINE_BUS, 20500.0]]:
 		if AudioServer.get_bus_index(spec[0]) >= 0:
 			continue
 		AudioServer.add_bus()
@@ -209,6 +250,22 @@ func _make_buses() -> void:
 		rv.wet = 0.1
 		rv.dry = 0.95
 		AudioServer.add_bus_effect(i, rv)
+		if spec[0] != MINE_BUS:
+			var duck := AudioEffectCompressor.new()
+			duck.sidechain = MINE_BUS
+			duck.threshold = -20.0
+			duck.ratio = 2.0
+			duck.attack_us = 2000.0
+			duck.release_ms = 180.0
+			duck.mix = DUCK_MIX
+			AudioServer.add_bus_effect(i, duck)
+	var limited := false
+	for e in AudioServer.get_bus_effect_count(0):
+		limited = limited or AudioServer.get_bus_effect(0, e) is AudioEffectHardLimiter
+	if not limited:
+		var lim := AudioEffectHardLimiter.new()
+		lim.ceiling_db = MASTER_CEILING_DB
+		AudioServer.add_bus_effect(0, lim)
 	_buses_ready = true
 
 
@@ -222,12 +279,30 @@ func _exit_tree() -> void:
 
 ## pos: world (x, z) of the source; Vector2.INF = not positional.
 ## Impact event of a spell of `school` ("hitFire", "hitFrost"...), or the generic magical hit for one without its own.
+## A weapon blow (Golpe, Puñalada, Cruzado...) rather than a shot or a spell: it sounds and lands like steel.
+static func is_weapon(cls: String, ability: String, spec := "") -> bool:
+	return bool(GameData.find_ability(cls, ability, spec).get("melee", false))
+
+
+## Shots that land with their own sound and a spray out the far side (arrows, bullets, balls); "" for anything else.
+const SHOT_HIT := {
+	"shot": "hitArrow", "aimed": "hitArrow",
+	"rifle": "hitBullet", "headshot": "hitBullet", "awp": "hitBullet",
+	"pass": "hitBall", "chip": "hitBall", "golazo": "hitBall",
+}
+
+
+static func shot_hit(ability: String) -> String:
+	return SHOT_HIT.get(ability, "")
+
+
 static func spell_hit(school: String) -> String:
 	var ev := "hit" + school.capitalize()
 	return ev if LAYERS.has(ev) else "hitSpell"
 
 
-func play(sound: String, pos := Vector2.INF, max_dist := 70.0) -> void:
+## `mine`: the player caused it. Sounds without a place (hits on the player, round cues) always count as the player's.
+func play(sound: String, pos := Vector2.INF, max_dist := 70.0, mine := false) -> void:
 	if muted or _players.is_empty() or not (LAYERS.has(sound) or R.has(sound)):
 		return
 	var vol := 0.0
@@ -242,6 +317,11 @@ func play(sound: String, pos := Vector2.INF, max_dist := 70.0) -> void:
 		_fire(_stream(sound), 1.0, vol - 6.0 + gain_db, "SFX_near", pos)
 		return
 	var is_ui := sound.begins_with("ui") or sound == "error" or sound == "tick"
+	if not is_ui:
+		if mine or pos == Vector2.INF:
+			bus = MINE_BUS
+		elif not _echo_ok(sound, Time.get_ticks_msec()):
+			return
 	for layer in LAYERS[sound]:
 		var group: Array = SAMPLE_GROUPS[layer[0]]
 		var stream := _sample(group.pick_random())
@@ -257,13 +337,20 @@ func play(sound: String, pos := Vector2.INF, max_dist := 70.0) -> void:
 func _fire(stream: AudioStream, pitch: float, db: float, bus: String, pos := Vector2.INF) -> void:
 	if _players.is_empty():
 		return
-	var p: Node = _players[_next]
-	if pos != Vector2.INF and not _spatial.is_empty():
-		p = _spatial[_next_spatial]
-		_next_spatial = (_next_spatial + 1) % SPATIAL_POOL
+	var spatial := pos != Vector2.INF and not _spatial.is_empty()
+	var pool: Array = _spatial if spatial else _players
+	var mine := bus == MINE_BUS
+	var i := pick_voice(pool.map(func(q): return q.playing), pool.map(func(q): return _mine_voice.get(q, false)),
+		_next_spatial if spatial else _next, mine)
+	if i < 0:
+		return
+	var p: Node = pool[i]
+	_mine_voice[p] = mine
+	if spatial:
+		_next_spatial = (i + 1) % SPATIAL_POOL
 		(p as AudioStreamPlayer3D).position = Vector3(pos.x, EAR_HEIGHT, pos.y)
 	else:
-		_next = (_next + 1) % POOL
+		_next = (i + 1) % POOL
 	p.stream = stream
 	p.pitch_scale = pitch
 	p.volume_db = db

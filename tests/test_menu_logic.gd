@@ -91,6 +91,12 @@ func test_settings_defaults_and_clamping() -> void:
 	eq(s.get_value("enemy_frame_scale"), SettingsStore.FRAME_MIN, "marcos de oponentes acotados")
 	s.set_value("ally_frame_scale", "chico")
 	eq(s.get_value("ally_frame_scale"), 1.0, "tamaño de marcos inválido = normal")
+	for k in ["shake", "hit_pause"]:
+		eq(s.get_value(k), 1.0, "%s completa por defecto" % k)
+		s.set_value(k, -2.0)
+		eq(s.get_value(k), 0.0, "%s se puede apagar, no invertir" % k)
+		s.set_value(k, 5)
+		eq(s.get_value(k), 1.0, "%s acotada" % k)
 	s.set_value("gfx", "ultra")
 	eq(s.get_value("gfx"), "auto", "calidad inválida = auto")
 	s.set_value("map", "marte")

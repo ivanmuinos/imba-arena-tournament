@@ -22,7 +22,13 @@ const MIN_DIST := 0.35
 ## So close that the followed character would fill the screen: the view hides it (first person, in effect).
 func too_close() -> bool:
 	return _dist_now < 1.0
+## Shake "trauma" (0..1). The offset grows with its square: small blows barely show, big ones slam.
 var _shake := 0.0
+var _shake_t := 0.0
+const SHAKE_MAX := 0.4    # m of offset at full trauma
+const SHAKE_SPEED := 22.0  # how fast the noise is travelled
+const SHAKE_DECAY := 2.4  # trauma lost per second
+static var _noise: FastNoiseLite = null
 var _fov_kick := 0.0
 
 
@@ -38,6 +44,20 @@ func forward() -> Vector2:
 
 func add_shake(amount: float) -> void:
 	_shake = minf(1.0, _shake + amount)
+
+
+## Camera offset (right, up) for a trauma at time `t`. Smooth noise, not a new random value per frame, so it reads as
+## a jolt and looks the same at any frame rate. `strength` is the player's setting (0 = none).
+static func shake_offset(trauma: float, t: float, strength := 1.0) -> Vector2:
+	if trauma <= 0.0 or strength <= 0.0:
+		return Vector2.ZERO
+	if _noise == null:
+		_noise = FastNoiseLite.new()
+		_noise.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
+		_noise.fractal_type = FastNoiseLite.FRACTAL_NONE
+		_noise.frequency = 1.0
+	var k := SHAKE_MAX * trauma * trauma * strength
+	return Vector2(_noise.get_noise_2d(t * SHAKE_SPEED, 3.7), _noise.get_noise_2d(t * SHAKE_SPEED, 91.3)) * k
 
 
 ## Brief field-of-view punch for dashes, blinks and big hits.
@@ -61,6 +81,7 @@ func zoom(delta: float) -> void:
 ## hopping around does not shake the view.
 func chase(x: float, z: float, dt: float, world: ArenaWorld, snap := false, y := NAN) -> void:
 	var head := 1.2
+	var shake_strength: float = SettingsStore.shared().get_value("shake")
 	var want := Vector3(x, (world.h(x, z) if is_nan(y) else y) + head, z)
 	if snap:
 		_focus = want
@@ -98,15 +119,16 @@ func chase(x: float, z: float, dt: float, world: ArenaWorld, snap := false, y :=
 	var cam := pivot - f * d * flat
 	var pos := Vector3(cam.x, maxf(world.h(cam.x, cam.y) + 0.5, _focus.y + 0.25 + d * sin(pitch)), cam.y)
 	if _shake > 0.0:
-		pos.x += randf_range(-0.5, 0.5) * _shake * 0.25
-		pos.y += randf_range(-0.5, 0.5) * _shake * 0.25
-		_shake = maxf(0.0, _shake - dt * 3.0)
+		_shake_t += dt
+		var o := shake_offset(_shake, _shake_t, shake_strength)
+		pos += Vector3(right.x * o.x, o.y, right.y * o.x)
+		_shake = maxf(0.0, _shake - dt * SHAKE_DECAY)
 	position = pos
 	# Look straight down the aim line so the crosshair is exactly where shots go.
 	look_at(Vector3(pos.x + f.x * flat * 20.0, pos.y - sin(pitch) * 20.0, pos.z + f.y * flat * 20.0))
 	world.follow(x, z)
 	_fov_kick = maxf(0.0, _fov_kick - dt * 2.2)
-	fov = base_fov + _fov_kick * 14.0
+	fov = base_fov + _fov_kick * 14.0 * shake_strength
 
 
 ## Idle orbit around the arena (behind the menus).

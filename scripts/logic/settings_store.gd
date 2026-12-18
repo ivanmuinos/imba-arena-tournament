@@ -24,6 +24,7 @@ var values := {
 	"addr": "127.0.0.1", "port": 7777, "gfx": "auto", "fullscreen": false,
 	"tutorial_seen": false, "master": 0.8, "music": 0.5, "sfx": 0.9, "sens": 1.0, "invert": false, "steam_friends": true,
 	"companions": true, "news_seen": [], "bar_scale": 1.0, "enemy_frame_scale": 1.0, "ally_frame_scale": 1.0,
+	"shake": 1.0, "hit_pause": 1.0,  # strength of the camera shake / zoom and of the hit pause (0 = off)
 }
 
 
@@ -96,6 +97,8 @@ func set_value(key: String, v: Variant) -> Variant:
 			values.news_seen = ids.slice(maxi(0, ids.size() - NewsFeed.SEEN_KEEP))
 		"master", "music", "sfx":
 			values[key] = clampf(float(v), 0.0, 1.0) if typeof(v) in [TYPE_INT, TYPE_FLOAT] else values[key]
+		"shake", "hit_pause":
+			values[key] = clampf(float(v), 0.0, 1.0) if typeof(v) in [TYPE_INT, TYPE_FLOAT] else 1.0
 		"sens":
 			values.sens = clampf(float(v), SENS_MIN, SENS_MAX) if typeof(v) in [TYPE_INT, TYPE_FLOAT] else 1.0
 		"bar_scale":
