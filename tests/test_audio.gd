@@ -30,6 +30,51 @@ func test_world_sounds_come_from_their_place_and_ui_sounds_do_not() -> void:
 	bank.free()
 
 
+func test_my_sounds_have_their_own_bus_and_duck_the_rest() -> void:
+	var bank := AudioBank.new()
+	tree.root.add_child(bank)
+	bank.play("hit", Vector2(2, 0), 70.0, true)
+	var used := bank._spatial.filter(func(p): return p.stream != null)
+	check(not used.is_empty() and used.all(func(p): return p.bus == AudioBank.MINE_BUS), "mi golpe va por mi canal")
+	bank.play("crit", Vector2(2, 0))
+	check(bank._spatial.any(func(p): return p.stream != null and p.bus == "SFX_near"), "el de otro va por el común")
+	bank.play("hitMe")
+	check(bank._players.any(func(p): return p.stream != null and p.bus == AudioBank.MINE_BUS), "lo que me pega también es mío")
+	for b in ["SFX_near", "SFX_mid", "SFX_far"]:
+		var i := AudioServer.get_bus_index(b)
+		var ducks := false
+		for e in AudioServer.get_bus_effect_count(i):
+			var fx := AudioServer.get_bus_effect(i, e)
+			ducks = ducks or (fx is AudioEffectCompressor and fx.sidechain == AudioBank.MINE_BUS)
+		check(ducks, "%s baja cuando suena lo mío" % b)
+	bank.free()
+	var again := AudioBank.new()
+	tree.root.add_child(again)
+	var limiters := 0
+	for e in AudioServer.get_bus_effect_count(0):
+		if AudioServer.get_bus_effect(0, e) is AudioEffectHardLimiter:
+			limiters += 1
+	eq(limiters, 1, "un solo limitador general, aunque haya varios bancos")
+	again.free()
+
+
+func test_voices_never_cut_my_sounds_for_someone_elses() -> void:
+	eq(AudioBank.pick_voice([true, false, true], [false, false, false], 0, false), 1, "primero una voz libre")
+	eq(AudioBank.pick_voice([true, true, true], [true, false, false], 0, false), 1, "si no hay, la más vieja que no sea mía")
+	eq(AudioBank.pick_voice([true, true], [true, true], 1, false), -1, "si todas son mías, lo ajeno no suena")
+	eq(AudioBank.pick_voice([true, true], [true, true], 1, true), 1, "y lo mío reemplaza a lo mío más viejo")
+
+
+func test_echoes_of_the_same_event_are_capped() -> void:
+	var bank := AudioBank.new()
+	for i in AudioBank.ECHO_MAX:
+		check(bank._echo_ok("hit", 1000), "copia %d suena" % (i + 1))
+	check(not bank._echo_ok("hit", 1010), "una más en el mismo instante no")
+	check(bank._echo_ok("crit", 1010), "otro sonido sí")
+	check(bank._echo_ok("hit", 1000 + AudioBank.ECHO_MS), "y pasado el instante vuelve a sonar")
+	bank.free()
+
+
 func test_arena_ambience_loops_and_stops() -> void:
 	var bank := AudioBank.new()
 	tree.root.add_child(bank)

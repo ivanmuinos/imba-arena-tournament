@@ -170,6 +170,38 @@ func test_weapon_sparks_fly_out_the_far_side() -> void:
 	eq(FxManager.spray_dir(Vector2.ONE, Vector2.ONE), Vector3.UP, "encima del objetivo, hacia arriba")
 
 
+func test_shake_grows_with_the_square_is_smooth_and_can_be_off() -> void:
+	var big := 0.0
+	var small := 0.0
+	var step := 0.0
+	var prev := CameraRig.shake_offset(1.0, 0.0)
+	for i in 600:
+		var t := i / 240.0
+		var o := CameraRig.shake_offset(1.0, t)
+		big = maxf(big, o.length())
+		small = maxf(small, CameraRig.shake_offset(0.5, t).length())
+		step = maxf(step, (o - prev).length())
+		prev = o
+	check(big > 0.1 and big <= CameraRig.SHAKE_MAX * 1.5, "un golpe enorme se nota (%.3f m)" % big)
+	near(small, big / 4.0, 1e-4, "la mitad de fuerza sacude la cuarta parte")
+	check(step < big * 0.5, "sin saltos de un cuadro a otro")
+	eq(CameraRig.shake_offset(1.0, 0.3, 0.0), Vector2.ZERO, "apagada en Configuración no mueve nada")
+
+
+func test_hit_pause_setting_scales_it() -> void:
+	var st := SettingsStore.shared()
+	var before = st.get_value("hit_pause")
+	var mv := MatchView.new()
+	st.set_value("hit_pause", 0.0)
+	mv._hit_pause(150.0)
+	eq(mv._pause_until, 0.0, "apagada no frena la imagen")
+	st.set_value("hit_pause", 1.0)
+	mv._hit_pause(150.0)
+	check(mv._pause_until > 0.0, "prendida sí")
+	st.set_value("hit_pause", before)
+	mv.free()
+
+
 func test_hit_pause_only_for_blows_that_involve_me() -> void:
 	eq(MatchView.hit_pause_ms("hit", true, 1, 2, 1), 90.0, "mi crítico frena la imagen")
 	eq(MatchView.hit_pause_ms("hit", true, 2, 1, 1), 90.0, "un crítico que recibo también")

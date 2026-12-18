@@ -82,6 +82,7 @@ var _active := false
 var _last_prep_tick := -1
 var _auto := AutoQuality.new()
 var _fps_t := 0.0
+var _my_kick := -1  # unit I just interrupted: its "INTERRUMPIDO" label follows and sounds as mine
 var _pause_until := 0.0  # ms: the view holds still until then (hit pause)
 var _paused := false
 var _fps_n := 0
@@ -221,8 +222,8 @@ func _on_menu_setting(key: String) -> void:
 			UiSound.apply_volumes()
 		"sfx":
 			audio.gain_db = linear_to_db(maxf(0.001, SettingsStore.shared().get_value("sfx")))
-		"sens":
-			pass  # the camera reads it on every mouse move
+		"sens", "shake", "hit_pause":
+			pass  # read every time they are used
 		_:
 			hud.apply_scales()
 
@@ -326,6 +327,7 @@ static func heal_weight(amt: float, max_hp: float) -> float:
 
 
 func _hit_pause(ms: float) -> void:
+	ms *= float(SettingsStore.shared().get_value("hit_pause"))
 	if ms > 0.0:
 		_pause_until = maxf(_pause_until, _now_ms() + ms)
 
@@ -545,7 +547,7 @@ func _one_fx(f: Dictionary) -> void:
 				cam.add_shake(0.6 if f.crit else 0.3)
 				cam.kick(0.35 if f.crit else 0.12)
 			else:
-				audio.play("crit" if f.crit else ("hitBlade" if weapon else (shot if shot != "" else ("hit" if school == "physical" else AudioBank.spell_hit(school)))), Vector2(f.x, f.z))
+				audio.play("crit" if f.crit else ("hitBlade" if weapon else (shot if shot != "" else ("hit" if school == "physical" else AudioBank.spell_hit(school)))), Vector2(f.x, f.z), 70.0, int(f.get("by", -1)) == my_id)
 		"healspell":
 			if v != null and v.shown:
 				fx.heal_spell(pos.x, pos.z, SpellSchools.school_of(str(f.get("ability", ""))))
@@ -600,12 +602,14 @@ func _one_fx(f: Dictionary) -> void:
 		"interrupt":
 			if v != null and v.shown:
 				fx.shatter_cast(pos.x, pos.z, SpellSchools.school_of(str(f.get("ability", ""))))
+			_my_kick = int(f.id) if int(f.get("by", -1)) == my_id else -1
 			_hit_pause(hit_pause_ms("interrupt", false, int(f.get("by", -1)), int(f.id), my_id))
 		"label":
 			if v != null and v.shown:
 				hud.float_text(pos + Vector3(0, 3.1 * UnitView.VS, 0), f.text, Color(str(f.color)), true)
 			if f.text == "INTERRUMPIDO":
-				audio.play("interrupt", p2)
+				audio.play("interrupt", p2, 70.0, _my_kick == int(f.id))
+				_my_kick = -1
 				if v != null and str(v.entry.get("dummy", "")) == "caster":
 					gameplay_event.emit("interrupt")
 			elif CC_WORDS.any(func(w): return f.text.contains(w)):
@@ -631,7 +635,7 @@ func _one_fx(f: Dictionary) -> void:
 			if f.ability == "darkpact" and v != null and v.shown:
 				fx.pact(pos.x, pos.z)
 			if CAST_SOUND.has(f.ability) and (is_me or (v != null and v.shown)):
-				audio.play(CAST_SOUND[f.ability], p2)
+				audio.play(CAST_SOUND[f.ability], p2, 70.0, is_me)
 		"trinket":
 			if v != null and v.shown:
 				fx.pickup(pos.x, pos.z, "crit")  # a golden flash where the controlled player broke free
@@ -666,9 +670,10 @@ func _one_fx(f: Dictionary) -> void:
 				var school := SpellSchools.school_of(str(f.get("ability", "")))
 				fx.death(pos.x, pos.z, school)
 				v.die_by(school)
-				audio.play("death", p2)
+				var mine := is_me or int(f.get("by", -1)) == my_id
+				audio.play("death", p2, 70.0, mine)
 				if school != "physical":
-					audio.play(AudioBank.spell_hit(school), p2)
+					audio.play(AudioBank.spell_hit(school), p2, 70.0, mine)
 
 
 # ---------------------------------------------------------------- input (WoW style)

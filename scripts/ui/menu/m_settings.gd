@@ -140,6 +140,10 @@ func _ready() -> void:
 	_row(j, "Compañeros", "La mascota de cada clase (lobo, toro, hada...). Es sólo visual; se aplica en la próxima partida.", _pets)
 	_pets.changed.connect(func(v): menu.st.set_value("companions", v == "on"); menu.settings_changed("companions"))
 	_pets.get_parent().visible = CompanionView.AVAILABLE
+	_slider(j, "shake", "Sacudida de cámara", 0.0, 1.0, 0.05, "%d%%", 100.0,
+		"Cuánto se sacude y se acerca la cámara con los golpes. Bajala si te marea; en 0 queda quieta.")
+	_slider(j, "hit_pause", "Pausa de impacto", 0.0, 1.0, 0.05, "%d%%", 100.0,
+		"El instante en que la imagen se frena con los golpes, críticos y muertes. En 0 no se frena.")
 	var reset := MButton.new("Restablecer valores", "secondary")
 	reset.custom_minimum_size = Vector2(260, 44)
 	reset.pressed.connect(_reset)
@@ -384,7 +388,7 @@ func menu_enter() -> void:
 
 func _reset() -> void:
 	var fresh := SettingsStore.new()
-	for k in ["gfx", "fullscreen", "master", "music", "sfx", "sens", "invert", "companions", "bindings", "swap_sticks"] + SettingsStore.HUD_SCALES:
+	for k in ["gfx", "fullscreen", "master", "music", "sfx", "sens", "invert", "companions", "bindings", "swap_sticks", "shake", "hit_pause"] + SettingsStore.HUD_SCALES:
 		menu.st.set_value(k, fresh.get_value(k))
 	menu.settings_changed("gfx")
 	menu_enter()
